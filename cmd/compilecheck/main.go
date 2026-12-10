@@ -35,7 +35,7 @@ type item struct {
 func main() {
 	corpus := flag.String("corpus", "testdata/rules_corpus.json", "corpus file")
 	par := flag.Int("par", 6, "parallel compiles")
-	only := flag.String("only", "", "use only this provider prefix (claude, gemini)")
+	only := flag.String("only", "", "use only this provider prefix (meta, claude, gemini)")
 	verbose := flag.Bool("v", false, "log compiler activity")
 	pick := flag.String("pick", "", "comma-separated 1-based item numbers to run (default all)")
 	flag.Parse()

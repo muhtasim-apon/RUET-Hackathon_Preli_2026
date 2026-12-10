@@ -13,7 +13,7 @@ import (
 )
 
 // compile budget: the whole /decide reply must arrive within 8 s (PS §12).
-const compileBudget = 6500 * time.Millisecond
+const compileBudget = 5800 * time.Millisecond
 
 // replyCap is a safety net; the gap timer guarantees much faster progress.
 const replyCap = 7600 * time.Millisecond
