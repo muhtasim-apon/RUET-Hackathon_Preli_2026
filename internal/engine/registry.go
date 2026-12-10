@@ -16,6 +16,8 @@ import (
 // rules it cannot compile are returned with Compiled=false (decision D4).
 type RuleCompiler interface {
 	CompileRuleset(ctx context.Context, raw map[string]any) *rules.Ruleset
+	// Refresh binds rules whose compilation finished after the reply budget.
+	Refresh(rs *rules.Ruleset)
 }
 
 // Result is what the HTTP layer writes back.

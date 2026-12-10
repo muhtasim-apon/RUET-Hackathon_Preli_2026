@@ -29,3 +29,6 @@ Thumbs.db
 /*.jpg
 /*.jpeg
 /*.webp
+
+# local-only generated test suite (kept out of the repository)
+/localtests/

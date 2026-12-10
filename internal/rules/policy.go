@@ -3,13 +3,12 @@ package rules
 import "nightwatch/internal/model"
 
 // ---------------------------------------------------------------------------
-// Decision D1 — how several matched rules combine. The specification does not
-// say it explicitly, so the whole policy lives here and can be flipped in one
-// place. Chosen semantics (consistent with PS §10.2 step 6, "any matched
-// DECLINE rule"):
-//   * final decision = most severe matched decision (DECLINE > HOLD > APPROVE)
-//   * reason_codes   = reasons of the matched rules in evaluation order,
-//                      de-duplicated, NONE dropped; ["NONE"] if nothing is left
+// Decision D1 — how several matched rules combine (organisers' clarification,
+// 10 Dec 2026):
+//   * final decision = the strictest matched decision (DECLINE > HOLD > APPROVE)
+//   * reason_codes   = reasons only of the matched rules whose decision is that
+//                      winning decision, in evaluation order, de-duplicated,
+//                      NONE dropped; ["NONE"] if nothing is left
 //   * no rule matched → ruleset default {decision, reason}
 // ---------------------------------------------------------------------------
 
@@ -33,7 +32,8 @@ type Result struct {
 func (rs *Ruleset) Evaluate(src FactSource) Result {
 	res := Result{Matched: []string{}}
 	best := -1
-	var reasons []string
+	type hit struct{ decision, reason string }
+	var hits []hit
 	for _, r := range rs.Rules {
 		if !r.Enabled || !r.Compiled {
 			continue
@@ -42,7 +42,7 @@ func (rs *Ruleset) Evaluate(src FactSource) Result {
 			continue
 		}
 		res.Matched = append(res.Matched, r.ID)
-		reasons = append(reasons, r.Reason)
+		hits = append(hits, hit{r.Decision, r.Reason})
 		if s, ok := severity[r.Decision]; ok && s > best {
 			best = s
 			res.Decision = r.Decision
@@ -58,6 +58,12 @@ func (rs *Ruleset) Evaluate(src FactSource) Result {
 		res.Decision = rs.DefaultDecision
 		res.Reasons = []string{rs.DefaultReason}
 	} else {
+		var reasons []string
+		for _, h := range hits {
+			if h.decision == res.Decision { // only rules that share the winning decision
+				reasons = append(reasons, h.reason)
+			}
+		}
 		res.Reasons = combineReasons(reasons)
 	}
 	if res.Decision == "" {

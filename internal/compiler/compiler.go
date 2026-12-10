@@ -52,6 +52,7 @@ type Compiler struct {
 	sem        chan struct{}
 	log        *slog.Logger
 	down       sync.Map // provider name → time.Time until which it is skipped
+	retry      sync.Map // text hash → time.Time of the last background retry
 }
 
 func New(log *slog.Logger, providers ...Provider) *Compiler {
@@ -165,12 +166,10 @@ func (c *Compiler) CompileText(ctx context.Context, text string) (*Compiled, err
 		return v.(*Compiled), nil
 	}
 	ch := c.sf.DoChan(key, func() (any, error) {
-		// Detach from the first caller's cancellation but keep its deadline.
-		dl, ok := ctx.Deadline()
-		if !ok {
-			dl = time.Now().Add(6500 * time.Millisecond)
-		}
-		cctx, cancel := context.WithDeadline(context.Background(), dl)
+		// Detach from the caller: callers stop waiting at their own deadline,
+		// but the compilation keeps going (up to lateBudget) so the cache is
+		// filled and nights that timed out bind the rule late (Refresh).
+		cctx, cancel := context.WithTimeout(context.Background(), lateBudget)
 		defer cancel()
 		cr, err := c.translate(cctx, text)
 		if err == nil && len(cr.Issues) == 0 {
@@ -188,6 +187,43 @@ func (c *Compiler) CompileText(ctx context.Context, text string) (*Compiled, err
 		return r.Val.(*Compiled), nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
+	}
+}
+
+// lateBudget bounds a compilation that outlives the request that started it.
+const lateBudget = 30 * time.Second
+
+// Refresh binds rules of a live ruleset whose compilation missed the reply
+// budget, as soon as the background compilation has finished (late binding),
+// and re-starts a failed compilation at most every 5 s. It never blocks; it
+// is called by the night's actor before each rule evaluation.
+func (c *Compiler) Refresh(rs *rules.Ruleset) {
+	changed := false
+	for _, r := range rs.Rules {
+		if r.Compiled || !r.Enabled || r.Text == "" {
+			continue
+		}
+		key := hashText(r.Text)
+		if v, ok := c.cache.Load(key); ok {
+			cr := v.(*Compiled)
+			r.When, r.Decision, r.Reason, r.Freeze, r.Stop = cr.When, cr.Decision, cr.Reason, cr.Freeze, cr.Stop
+			r.Source, r.Compiled = cr.Source+" (late)", true
+			changed = true
+			c.log.Info("rule bound late", "version", rs.Version, "rule", r.ID, "source", cr.Source)
+			continue
+		}
+		if last, ok := c.retry.Load(key); ok && time.Since(last.(time.Time)) < 5*time.Second {
+			continue
+		}
+		c.retry.Store(key, time.Now())
+		go func(text string) {
+			bg, cancel := context.WithTimeout(context.Background(), lateBudget)
+			defer cancel()
+			_, _ = c.CompileText(bg, text)
+		}(r.Text)
+	}
+	if changed {
+		rs.ComputeFactKeys()
 	}
 }
 

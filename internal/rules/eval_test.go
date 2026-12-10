@@ -107,8 +107,9 @@ var always = &Node{Kind: "all"}
 var never = &Node{Kind: "any"}
 
 // TestEvaluatePolicy covers rule order, stop, disabled and uncompiled rules,
-// the default, and decision D1 (most severe matched decision wins; reasons in
-// evaluation order, de-duplicated, NONE dropped).
+// the default, and decision D1 per the organisers' clarification: the strictest
+// matched decision wins, and reason_codes come only from matched rules with
+// that decision (evaluation order, de-duplicated, NONE dropped).
 func TestEvaluatePolicy(t *testing.T) {
 	rs := &Ruleset{DefaultDecision: model.Approve, DefaultReason: model.ReasonNone}
 	rs.Rules = []*Rule{
@@ -131,8 +132,31 @@ func TestEvaluatePolicy(t *testing.T) {
 	if res.Decision != model.Decline || !res.FreezeMatched {
 		t.Fatalf("decision %s freeze %v", res.Decision, res.FreezeMatched)
 	}
-	if got, want := res.Reasons, []string{"MULE_ACTIVITY", "ACCOUNT_TAKEOVER"}; !equal(got, want) {
-		t.Fatalf("reasons %v, want %v", got, want)
+	if got, want := res.Reasons, []string{"ACCOUNT_TAKEOVER"}; !equal(got, want) {
+		t.Fatalf("reasons %v, want %v (the HOLD rule's reason must not appear)", got, want)
+	}
+
+	// Two DECLINE rules and a HOLD rule: both DECLINE reasons, in order, deduped.
+	multi := &Ruleset{DefaultDecision: model.Approve, DefaultReason: model.ReasonNone, Rules: []*Rule{
+		rule("R-1", 1, always, model.Decline, "CARD_TESTING", false, false),
+		rule("R-2", 2, always, model.Hold, "MULE_ACTIVITY", false, false),
+		rule("R-3", 3, always, model.Decline, "ACCOUNT_TAKEOVER", false, false),
+		rule("R-4", 4, always, model.Decline, "CARD_TESTING", false, false),
+	}}
+	res = multi.Evaluate(facts{})
+	if res.Decision != model.Decline || !equal(res.Reasons, []string{"CARD_TESTING", "ACCOUNT_TAKEOVER"}) ||
+		!equal(res.Matched, []string{"R-1", "R-2", "R-3", "R-4"}) {
+		t.Fatalf("multi: %+v", res)
+	}
+
+	// HOLD beats APPROVE: only the HOLD reason.
+	hold := &Ruleset{DefaultDecision: model.Approve, DefaultReason: model.ReasonNone, Rules: []*Rule{
+		rule("R-1", 1, always, model.Approve, "NONE", false, false),
+		rule("R-2", 2, always, model.Hold, "DORMANT_REACTIVATION", false, false),
+	}}
+	res = hold.Evaluate(facts{})
+	if res.Decision != model.Hold || !equal(res.Reasons, []string{"DORMANT_REACTIVATION"}) {
+		t.Fatalf("hold: %+v", res)
 	}
 
 	none := &Ruleset{DefaultDecision: model.Hold, DefaultReason: "DORMANT_REACTIVATION",
