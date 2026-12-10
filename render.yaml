@@ -1,0 +1,18 @@
+# Documentation of the Render service settings (configured by hand in the dashboard).
+services:
+  - type: web
+    name: nightwatch
+    runtime: go
+    region: singapore
+    plan: free
+    buildCommand: go build -trimpath -ldflags="-s -w" -o app ./cmd/server
+    startCommand: ./app
+    healthCheckPath: /health
+    autoDeploy: false
+    envVars:
+      - key: CLAUDE_MODEL
+        value: claude-haiku-5-5
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: GEMINI_API_KEYS
+        sync: false
