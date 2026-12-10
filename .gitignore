@@ -32,3 +32,6 @@ Thumbs.db
 
 # local-only generated test suite (kept out of the repository)
 /localtests/
+
+# local QA suite from teammate (kept out of the repository)
+/qa_local/
