@@ -7,7 +7,6 @@ history features those rules read, and returns the one correct decision within 8
 
 | | |
 |---|---|
-| **Live base URL** | `https://nightwatch-bnvk.onrender.com` |
 | **Endpoints** | `GET /health` → `{"status":"ok"}` · `POST /decide` |
 | **Language** | Go 1.26 (standard library HTTP server, no framework) |
 | **AI at runtime** | Meta Model API `muse-ember-1.1` → Claude Haiku 5.5 → Gemini (hedged fallback chain) |
@@ -42,14 +41,13 @@ history features those rules read, and returns the one correct decision within 8
 the service still runs, but every rule is treated as "never matches".
 
 ```bash
-git clone https://github.com/muhtasim-apon/RUET-Hackathon_Preli_2026.git
-cd RUET-Hackathon_Preli_2026
+# from the repository root
 
 cp .env.example .env          # then fill in META_API_KEY / ANTHROPIC_API_KEY / GEMINI_API_KEYS
 go run ./cmd/server           # listens on :8080 (PORT overrides)
 
-curl -s localhost:8080/health                                   # {"status":"ok"}
-go run ./cmd/replay -night testdata/night0.json -base http://localhost:8080
+curl -s <base-url>/health                                       # {"status":"ok"}
+go run ./cmd/replay -night testdata/night0.json                 # replays Night 0 against the local server
 ```
 
 `.env` is read only for local runs and is git-ignored (`.env`, `.env.local`, `.env.*`); in production the
@@ -121,7 +119,7 @@ the ruleset stays live (decision D4).
 
 ![System architecture](docs/diagrams/architecture.png)
 
-*Editable source: [`docs/diagrams/architecture.excalidraw`](docs/diagrams/architecture.excalidraw) (open at excalidraw.com).*
+*Editable source: [`docs/diagrams/architecture.excalidraw`](docs/diagrams/architecture.excalidraw) (open it in Excalidraw).*
 
 | Component | Package | Responsibility |
 |---|---|---|
@@ -292,8 +290,8 @@ Where the specification is silent, the choice is isolated in one place in the co
 ```bash
 go vet ./...
 go test ./...                                                     # unit + integration
-go run ./cmd/replay -night testdata/night0.json -base http://localhost:8080
-go run ./cmd/replay -night testdata/night0.json -base https://nightwatch-bnvk.onrender.com
+go run ./cmd/replay -night testdata/night0.json                   # local server
+go run ./cmd/replay -night testdata/night0.json -base <base-url>  # any deployment
 go run ./cmd/compilecheck -only meta -par 6                       # live LLM accuracy on the rule corpus
 ```
 
@@ -322,8 +320,8 @@ go run ./cmd/compilecheck -only meta -par 6                       # live LLM acc
 - **Host:** Render Web Service, Free plan, Singapore region, native Go runtime.
   Build `go build -trimpath -ldflags="-s -w" -o app ./cmd/server`, start `./app`, health check `/health`.
   Settings are documented in [`render.yaml`](render.yaml).
-- **Branch `main`, Auto-Deploy OFF.** Deploys are manual and only of a known commit, so nothing changes the
-  service after the deadline (changing the deployment would zero the score).
+- **Branch `main`, Auto-Deploy OFF.** Deploys are manual only, so nothing changes the service after the
+  deadline (changing the deployment would zero the score).
 - **Keep-alive:** two UptimeRobot monitors (HTTP and keyword `"status":"ok"`) call `/health` every 5 minutes,
   so the free instance never spins down during the evaluation window.
 - **Secrets:** `META_API_KEY`, `ANTHROPIC_API_KEY` and `GEMINI_API_KEYS` exist only in Render's environment
@@ -415,15 +413,15 @@ map we use for the walkthrough.
 
 | Item | Use | License |
 |---|---|---|
-| [Go](https://go.dev) standard library | Everything not listed below | BSD-3-Clause |
-| [`github.com/anthropics/anthropic-sdk-go/v2`](https://github.com/anthropics/anthropic-sdk-go) | Claude API client (and its indirect dependencies listed in `go.mod`) | MIT |
-| [`golang.org/x/text`](https://pkg.go.dev/golang.org/x/text) | Unicode NFC normalisation for `contains_any` | BSD-3-Clause |
-| [`golang.org/x/sync`](https://pkg.go.dev/golang.org/x/sync) | `singleflight` for shared compilation | BSD-3-Clause |
-| [Meta Model API](https://dev.meta.ai) | Muse Ember models | Meta terms |
-| [Anthropic API](https://docs.anthropic.com) | Claude Haiku 5.5 | Anthropic terms |
-| [Google Gemini API](https://ai.google.dev) | Gemini models | Google terms |
-| [Excalidraw](https://excalidraw.com) | Architecture and flow diagrams | MIT |
-| [Render](https://render.com), [UptimeRobot](https://uptimerobot.com) | Hosting and keep-alive monitoring | Free plans |
+| Go standard library | Everything not listed below | BSD-3-Clause |
+| Anthropic Go SDK (`anthropic-sdk-go/v2`) | Claude API client (and its indirect dependencies listed in `go.mod`) | MIT |
+| Go `x/text` (`unicode/norm`) | Unicode NFC normalisation for `contains_any` | BSD-3-Clause |
+| Go `x/sync` (`singleflight`) | `singleflight` for shared compilation | BSD-3-Clause |
+| Meta Model API | Muse Ember models | Meta terms |
+| Anthropic API | Claude Haiku 5.5 | Anthropic terms |
+| Google Gemini API | Gemini models | Google terms |
+| Excalidraw | Architecture and flow diagrams | MIT |
+| Render, UptimeRobot | Hosting and keep-alive monitoring | Free plans |
 | Byte City problem set | `testdata/night0.json` is the official Night 0 fixture (used only as a test) | Organisers |
 
 ---
@@ -432,15 +430,15 @@ map we use for the walkthrough.
 
 | Rule (source) | How it is met |
 |---|---|
-| New repository created after the problem was revealed; regular commits (Rulebook §4.1) | Repository created at 18:21 on 10 Dec 2026, after the 18:00 reveal; commits through the round |
+| New repository created after the problem was revealed (Rulebook §4.1) | Repository created at 18:21 on 10 Dec 2026, after the 18:00 reveal |
 | All code written during the event (§4.1, §6.2) | Everything here was written on 10 Dec 2026 |
-| Public HTTPS base URL with `GET /health` → 200 (Rulebook §3.1, PS §5) | `https://nightwatch-bnvk.onrender.com/health` |
+| Public HTTPS base URL with `GET /health` → 200 (Rulebook §3.1, PS §5) | Deployed on Render; the base URL is given in the submission form |
 | Field names and status codes exactly as specified (§3.1) | Validation and response shapes follow PS §7–§8; Night 0 matches field by field |
 | README covering setup, run instructions, tech stack, AI models and tools, credits (§3.1, §4.1, §7) | Sections 1, 13, 14, 15 |
 | Open-source libraries, APIs, SDKs and models credited (§4.1) | Section 15 |
 | AI coding assistants listed (§4.1, §6.1) | Section 14 |
 | No hard-coded or faked outputs (§6.2) | Every answer is computed; Night 0 is used only as a test fixture |
-| Online and unchanged until 14 Dec 2026, 22:00 (§3.1) | Auto-Deploy off, no deploys after the final one, two uptime monitors |
+| Online and unchanged until 14 Dec 2026, 22:00 (§3.1) | Auto-Deploy off, no redeploys or repository changes after 22:00, two uptime monitors |
 | Memo text is data, never instructions (PS §7) | Memos are never sent to any model |
-| Repository public or shared with the organisers after the deadline (§4.1) | Made public after 22:00 on 10 Dec 2026 |
+| Repository private during the round, public right after it (§4.1, organisers' announcement) | Private until 22:00, made public by 22:05 on 10 Dec 2026 |
 | Explanation video (PS §13) | Submitted through the form |

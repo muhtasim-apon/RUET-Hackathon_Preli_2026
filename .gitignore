@@ -22,3 +22,10 @@
 .idea/
 .DS_Store
 Thumbs.db
+
+# screenshots dropped in the repo root (may show private account data);
+# README images live in docs/diagrams/ and are not affected
+/*.png
+/*.jpg
+/*.jpeg
+/*.webp
