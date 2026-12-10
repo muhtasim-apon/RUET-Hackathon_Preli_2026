@@ -79,6 +79,16 @@ func TestHealth(t *testing.T) {
 	if resp.StatusCode != 200 || string(b) != `{"status":"ok"}` {
 		t.Fatalf("health: %d %s", resp.StatusCode, b)
 	}
+	for path, want := range map[string]int{"/": 200, "/nope": 404} {
+		r, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Body.Close()
+		if r.StatusCode != want {
+			t.Errorf("GET %s: %d, want %d", path, r.StatusCode, want)
+		}
+	}
 }
 
 const start = `{"session_id":"%s","seq":1,"type":"SESSION_START","ts":"2026-12-10T22:30:00+06:00","received_at":"2026-12-10T22:30:00+06:00","config":{"night_start":"2026-12-10T22:30:00+06:00","night_end":"2026-12-11T04:00:00+06:00","hold_capacity_per_hour":1,"gap_timeout_ms":300,"accounts":[{"account_id":"A-1","customer_id":"C-1","balance":1000},{"account_id":"A-2","customer_id":"C-2","balance":0}],"rules":{"version":"R-1","default":{"decision":"APPROVE","reason":"NONE"},"rules":[]}}}`

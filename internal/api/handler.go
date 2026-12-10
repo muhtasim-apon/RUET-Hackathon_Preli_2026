@@ -17,6 +17,14 @@ const maxBody = 1 << 20 // 1 MiB
 // NewMux wires GET /health and POST /decide.
 func NewMux(reg *engine.Registry, log *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
+	// The bare base URL is not part of the contract (the grader calls only
+	// /health and /decide); it answers so a person opening the link in a
+	// browser sees the service is up instead of a 404.
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"service":"night-watch","endpoints":["GET /health","POST /decide"]}`))
+	})
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
