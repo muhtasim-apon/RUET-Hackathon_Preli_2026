@@ -146,6 +146,13 @@ func check(e *model.Event, f field) string {
 	if v.Absent() {
 		return model.ErrMissingField
 	}
+	// Integers must be written as integers: 100.0 or 1e3 is not an integer
+	// literal, so it is a non-integer value (PS 8.4 INVALID_FIELD).
+	if f.kind == kPosInt || f.kind == kNonNegInt || f.kind == kInt {
+		if n, ok := rawAt(e.Raw, f.path).(json.Number); ok && strings.ContainsAny(string(n), ".eE") {
+			return model.ErrInvalidField
+		}
+	}
 	switch f.kind {
 	case kStr:
 		if v.K != model.KString {
