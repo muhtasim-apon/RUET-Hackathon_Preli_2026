@@ -58,6 +58,9 @@ func New(log *slog.Logger, providers ...Provider) *Compiler {
 		sem: make(chan struct{}, 16), log: log}
 }
 
+// SetHedge sets how long a provider may run before the next one starts too.
+func (c *Compiler) SetHedge(d time.Duration) { c.hedgeAfter = d }
+
 // Providers lists configured backends (for startup logs).
 func (c *Compiler) Providers() []string {
 	out := []string{}
@@ -387,4 +390,44 @@ func extractJSON(s string) string {
 		return ""
 	}
 	return s[i : j+1]
+}
+
+// Warmer is implemented by providers that can prepare themselves (prompt
+// cache, connection, key checks) before the first real request.
+type Warmer interface {
+	Warm(ctx context.Context) error
+}
+
+const warmText = "Approve it with no fraud reason and keep checking the rest if all of an empty list of conditions are met, which is always true."
+
+// Warm prepares every provider once at boot and keeps prompt caches alive.
+func (c *Compiler) Warm(every time.Duration) {
+	run := func() {
+		for _, p := range c.providers {
+			w, ok := p.(Warmer)
+			if !ok {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			t0 := time.Now()
+			err := w.Warm(ctx)
+			cancel()
+			if err != nil {
+				c.log.Warn("warm-up failed", "provider", p.Name(), "ms", time.Since(t0).Milliseconds(), "err", err.Error())
+			} else {
+				c.log.Info("warm-up ok", "provider", p.Name(), "ms", time.Since(t0).Milliseconds())
+			}
+		}
+	}
+	go func() {
+		run()
+		if every <= 0 {
+			return
+		}
+		t := time.NewTicker(every)
+		defer t.Stop()
+		for range t.C {
+			run()
+		}
+	}()
 }

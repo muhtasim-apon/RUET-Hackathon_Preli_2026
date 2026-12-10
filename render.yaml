@@ -8,10 +8,9 @@ services:
     buildCommand: go build -trimpath -ldflags="-s -w" -o app ./cmd/server
     startCommand: ./app
     healthCheckPath: /health
+    branch: main
     autoDeploy: false
     envVars:
-      - key: CLAUDE_MODEL
-        value: claude-haiku-5-5
       - key: ANTHROPIC_API_KEY
         sync: false
       - key: GEMINI_API_KEYS

@@ -18,13 +18,14 @@ import (
 // rotates over the configured keys and models: a key that answers 429/403 is
 // rested for a minute; a model that answers 404 is skipped.
 type Gemini struct {
-	keys    []string
-	models  []string
-	next    atomic.Uint64
-	mu      sync.Mutex
-	resting map[int]time.Time
-	noThink sync.Map // model → true when thinkingConfig was rejected
-	http    *http.Client
+	keys      []string
+	models    []string
+	next      atomic.Uint64
+	mu        sync.Mutex
+	resting   map[int]time.Time
+	noThink   sync.Map // model → true when thinkingConfig was rejected
+	modelRest sync.Map // model → time.Time until which it is rate-limited
+	http      *http.Client
 }
 
 func NewGemini(keys, models []string) *Gemini {
@@ -65,8 +66,18 @@ func (g *Gemini) Complete(ctx context.Context, system, user string) (string, err
 		return "", errors.New("no Gemini keys")
 	}
 	var lastErr error
+	// Free-tier quota is per project AND per model, so on 429/503 the fastest
+	// way forward is the next model; another key only helps if it is from a
+	// different project, so each key gets one try per model.
 	for _, model := range g.models {
-		for try := 0; try < 3 && ctx.Err() == nil; try++ {
+		if until, ok := g.modelRest.Load(model); ok && time.Now().Before(until.(time.Time)) {
+			continue
+		}
+		tries := len(g.keys)
+		if tries > 3 {
+			tries = 3
+		}
+		for try := 0; try < tries+1 && ctx.Err() == nil; try++ {
 			k := g.pickKey()
 			out, err := g.call(ctx, g.keys[k], model, system, user)
 			if err == nil {
@@ -74,23 +85,25 @@ func (g *Gemini) Complete(ctx context.Context, system, user string) (string, err
 			}
 			lastErr = err
 			var se *gemStatusErr
-			if errors.As(err, &se) {
-				switch {
-				case se.code == 404:
-					goto nextModel
-				case se.code == 400 && strings.Contains(strings.ToLower(se.body), "thinking"):
-					g.noThink.Store(model, true)
-					continue
-				case se.code == 429 || se.code == 403 || se.code == 401:
-					g.rest(k)
-					continue
-				case se.code >= 500:
-					continue
-				}
-				goto nextModel
+			if !errors.As(err, &se) {
+				break // network error / timeout: try the next model
 			}
+			if se.code == 400 && strings.Contains(strings.ToLower(se.body), "thinking") {
+				g.noThink.Store(model, true)
+				continue // same model, without thinkingConfig
+			}
+			if se.code == 429 || se.code == 401 || se.code == 403 {
+				g.rest(k)
+				if try+1 < tries {
+					continue // another key (maybe another project)
+				}
+				g.modelRest.Store(model, time.Now().Add(20*time.Second))
+			}
+			if se.code == 503 {
+				g.modelRest.Store(model, time.Now().Add(10*time.Second))
+			}
+			break // 404 / 429 / 5xx / other: next model
 		}
-	nextModel:
 	}
 	if lastErr == nil {
 		lastErr = errors.New("gemini: no attempt made")
@@ -109,6 +122,10 @@ func (g *Gemini) call(ctx context.Context, key, model, system, user string) (str
 		"generationConfig":  gen,
 	}
 	b, _ := json.Marshal(body)
+	// A hung model must not eat the whole budget: cap each attempt at 3 s so
+	// the next model still has time.
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
 	url := "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(b))
 	if err != nil {

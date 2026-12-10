@@ -61,3 +61,10 @@ func (c *Claude) Complete(ctx context.Context, system, user string) (string, err
 	}
 	return sb.String(), nil
 }
+
+// Warm writes the system prompt into the 1-hour prompt cache and opens the
+// connection, so the first real compile is fast.
+func (c *Claude) Warm(ctx context.Context) error {
+	_, err := c.Complete(ctx, SystemPrompt, "Rule text:\n"+warmText)
+	return err
+}
