@@ -55,6 +55,7 @@ func (s *Session) moneyOut(ev *model.Event) Result {
 	}
 
 	// step 4: rule engine
+	s.comp.Refresh(s.ruleset) // late-bind rules whose compilation missed the budget
 	src := &factSource{s: s, ev: ev, balance: avail, cache: map[string]model.Val{}}
 	res := s.ruleset.Evaluate(src)
 	decision, reasons := res.Decision, res.Reasons

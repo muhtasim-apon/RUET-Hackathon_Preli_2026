@@ -218,7 +218,9 @@ the JSON.
    quoted literal must appear. If anything is off, the model gets one retry with the problems listed.
 6. **Deterministic outcome:** `ExtractOutcome()` reads the decision, reason, freeze and stop from the fixed
    outcome words ("the form may vary, never the word") and overrides the model when they disagree.
-7. **Failure:** if no provider produces a valid rule in time, that rule never matches (never a 422).
+7. **Late binding:** a compilation that misses the reply budget keeps running in the background (up to
+   30 s); the night binds the rule the moment it is ready, so only events before that are affected.
+8. **Failure:** if no provider produces a valid rule at all, that rule never matches (never a 422).
 
 Only rule texts are sent to an LLM. Event data — memos in particular — never is: memos are data, not
 instructions.
@@ -273,8 +275,8 @@ Where the specification is silent, the choice is isolated in one place in the co
 
 | # | Question | Decision |
 |---|---|---|
-| D1 | Several rules match with different decisions | The most severe matched decision wins (DECLINE > HOLD > APPROVE); reasons in evaluation order, de-duplicated, `NONE` dropped (`internal/rules/policy.go`) |
-| D2 | Is a resend with a different `received_at` a duplicate? | Yes — payload equality ignores `received_at` |
+| D1 | Several rules match with different decisions | Per the organisers' clarification: the strictest matched decision wins (DECLINE > HOLD > APPROVE), and `reason_codes` holds only the reasons of matched rules with that decision, in evaluation order, de-duplicated (`internal/rules/policy.go`) |
+| D2 | Is a resend with a different `received_at` a duplicate? | Yes (confirmed by the organisers) — payload equality ignores `received_at` |
 | D3 | Which seqs does the gap timer give up? | Every missing seq below the lowest pending seq |
 | D4 | A rule cannot be compiled | It never matches; the service never answers 422 |
 | D5 | `ref_seq` ≤ 0, or one pointing to the future / an unknown seq | ≤ 0 is `INVALID_FIELD`; a future or unknown ref has no money effect |
@@ -302,8 +304,9 @@ go run ./cmd/compilecheck -only meta -par 6                       # live LLM acc
 | `internal/api` `TestHealth` | `/health` contract |
 | `internal/rules` `TestEvalLeafStrict` | 27 operator × type cases: no coercion, `neq`/`not_in` false on missing, int64 above 2⁵³, NFC Bangla, empty lists, `""` element |
 | `internal/rules` `TestGroupsAndNot`, `TestParseNodeRejectsBadShapes` | Empty `all`/`any`, `not`, unknown operator, wrong value type, depth limit |
-| `internal/rules` `TestEvaluatePolicy` | Priority/id order, `stop`, disabled and uncompiled rules, default, D1 severity and reason combination, freeze flag |
+| `internal/rules` `TestEvaluatePolicy` | Priority/id order, `stop`, disabled and uncompiled rules, default, strictest decision wins, reasons only from rules with the winning decision, freeze flag |
 | `internal/features` `TestWindowBoundariesAndKeys`, `TestMinsSinceAndIncludeCurrent` | Inclusive window edges (exactly W counts, W + 1 s does not), key matching, failed-login filter, floored minutes, ★ features including the current event, missing → `null` |
+| `internal/api` `TestSlowCompileIsBoundLate` | A model slower than the reply budget: `SESSION_START` still answers in time, and the rule applies to later events of that night |
 | `internal/compiler` `TestExtractOutcome`, `TestCheckCatchesMistranslations` | Outcome words → decision/reason/freeze/stop (quoted memo words ignored); the validator flags a wrong number, a lost quoted literal and an unknown keyword |
 | `cmd/replay` | Black-box replay of any night file against any base URL, with out-of-order waves, field-by-field diff |
 | `cmd/compilecheck` | Live accuracy and latency of each provider on the 22-text corpus |
