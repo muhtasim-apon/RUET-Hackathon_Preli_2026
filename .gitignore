@@ -1,7 +1,11 @@
-# secrets — never commit
+# secrets — never commit (keys live only in Render's environment settings)
 .env
+.env.local
+.env.*.local
 .env.*
 !.env.example
+*.pem
+*.key
 
 # build output
 /app
@@ -12,3 +16,9 @@
 *.test
 *.out
 /tmp/
+
+# editor / OS noise
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

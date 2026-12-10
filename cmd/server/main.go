@@ -21,15 +21,15 @@ func main() {
 	setup.LoadDotEnv(".env") // local development only; never committed
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
-	// Chain: Claude Haiku (primary) → Gemini (fallback). Gemini starts as soon
-	// as Claude fails, or after HEDGE_MS if Claude is still running; the first
-	// clean translation wins.
+	// Chain (setup.Providers): Meta muse-ember-1.1 → Claude Haiku → Gemini. The
+	// next provider starts as soon as one fails, or after HEDGE_MS if it is
+	// still running; the first clean translation wins.
 	providers := setup.Providers()
 	comp := compiler.New(log, providers...)
 	comp.SetHedge(setup.Hedge())
 	comp.Warm(50 * time.Minute) // prompt cache TTL is 1 h
 	if len(providers) == 0 {
-		log.Error("no LLM provider configured: set ANTHROPIC_API_KEY and/or GEMINI_API_KEYS")
+		log.Error("no LLM provider configured: set META_API_KEY, ANTHROPIC_API_KEY and/or GEMINI_API_KEYS")
 	}
 	reg := engine.NewRegistry(comp, log)
 

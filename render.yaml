@@ -10,7 +10,9 @@ services:
     healthCheckPath: /health
     branch: main
     autoDeploy: false
-    envVars:
+    envVars:            # values are set in the dashboard, never committed
+      - key: META_API_KEY
+        sync: false
       - key: ANTHROPIC_API_KEY
         sync: false
       - key: GEMINI_API_KEYS

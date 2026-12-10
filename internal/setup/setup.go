@@ -8,33 +8,57 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"nightwatch/internal/compiler"
 )
 
-// Providers returns the chain in order: Claude Haiku (primary) → Gemini
-// (fallback). Nothing else. A provider is included only when its key is set.
+// Providers returns the chain. Default order (LLM_ORDER=meta,claude,gemini):
+//   - Meta muse-ember-1.1: 22/22 on the rule corpus, ~1.7 s, 150 RPM, free
+//     until 15 Dec, $149 credits after that;
+//   - Claude Haiku 5.5: 22/22, ~1.3 s, but only a small paid balance, so it
+//     is the hedge (starts on Meta failure or after HEDGE_MS);
+//   - Gemini: last resort (free tier, 5 RPM per model).
+//
+// A provider is included only when its key is set.
 func Providers() []compiler.Provider {
-	var ps []compiler.Provider
-	if k := strings.TrimSpace(os.Getenv("ANTHROPIC_API_KEY")); k != "" {
-		ps = append(ps, compiler.NewClaude(k,
+	byName := map[string]compiler.Provider{}
+	if k := clean(os.Getenv("ANTHROPIC_API_KEY")); k != "" {
+		byName["claude"] = compiler.NewClaude(k,
 			Env("NW_CLAUDE_MODEL", "claude-haiku-5-5"),
 			Env("NW_CLAUDE_EFFORT", "low"),
-			Env("NW_CLAUDE_THINKING", "on") != "off"))
+			Env("NW_CLAUDE_THINKING", "on") != "off")
+	}
+	if k := clean(os.Getenv("META_API_KEY")); k != "" {
+		byName["meta"] = compiler.NewMeta(k,
+			List(Env("META_MODEL", "muse-ember-1.1,muse-ember-1.0")),
+			Env("META_EFFORT", "minimal"))
 	}
 	if keys := List(os.Getenv("GEMINI_API_KEYS")); len(keys) > 0 {
-		ps = append(ps, compiler.NewGemini(keys,
-			List(Env("GEMINI_MODEL", "gemini-4-hydrogen,gemini-3.8-flash,gemini-3.5-flash,gemini-3.5-flash-lite"))))
+		byName["gemini"] = compiler.NewGemini(keys,
+			List(Env("GEMINI_MODEL", "gemini-4-hydrogen,gemini-3.8-flash,gemini-3.5-flash,gemini-3.5-flash-lite")))
+	}
+	var ps []compiler.Provider
+	for _, n := range List(Env("LLM_ORDER", "meta,claude,gemini")) {
+		if p, ok := byName[strings.ToLower(n)]; ok {
+			ps = append(ps, p)
+			delete(byName, strings.ToLower(n))
+		}
+	}
+	for _, n := range []string{"meta", "claude", "gemini"} { // anything not listed goes last
+		if p, ok := byName[n]; ok {
+			ps = append(ps, p)
+		}
 	}
 	return ps
 }
 
 // Hedge is how long one provider may run before the next one also starts.
 func Hedge() time.Duration {
-	if ms, err := strconv.Atoi(Env("HEDGE_MS", "3000")); err == nil && ms > 0 {
+	if ms, err := strconv.Atoi(Env("HEDGE_MS", "2500")); err == nil && ms > 0 {
 		return time.Duration(ms) * time.Millisecond
 	}
-	return 3 * time.Second
+	return 2500 * time.Millisecond
 }
 
 func Env(k, def string) string {
@@ -44,10 +68,18 @@ func Env(k, def string) string {
 	return def
 }
 
+// clean strips whitespace, newlines and wrapping quotes that easily sneak in
+// when a key is pasted into a dashboard.
+func clean(s string) string {
+	return strings.TrimFunc(s, func(r rune) bool {
+		return unicode.IsSpace(r) || r == 34 || r == 39 || r == 96 // whitespace, " ' `
+	})
+}
+
 func List(s string) []string {
 	var out []string
 	for _, p := range strings.Split(s, ",") {
-		if p = strings.TrimSpace(p); p != "" {
+		if p = clean(p); p != "" {
 			out = append(out, p)
 		}
 	}

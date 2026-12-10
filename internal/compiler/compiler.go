@@ -51,6 +51,7 @@ type Compiler struct {
 	sf         singleflight.Group
 	sem        chan struct{}
 	log        *slog.Logger
+	down       sync.Map // provider name → time.Time until which it is skipped
 }
 
 func New(log *slog.Logger, providers ...Provider) *Compiler {
@@ -198,6 +199,17 @@ func hashText(s string) string {
 type attemptResult struct {
 	cr  *Compiled
 	err error
+	who string
+}
+
+// downFor is how long a provider that just failed (spend limit, outage, bad
+// key) is skipped over: the next provider starts immediately instead of
+// waiting for it to fail again.
+const downFor = 30 * time.Second
+
+func (c *Compiler) isDown(p Provider) bool {
+	v, ok := c.down.Load(p.Name())
+	return ok && time.Now().Before(v.(time.Time))
 }
 
 // translate races the providers: the primary starts at once; the fallback
@@ -212,10 +224,19 @@ func (c *Compiler) translate(ctx context.Context, text string) (*Compiled, error
 	started := 0
 	start := func(i int) {
 		started++
-		go func() { results <- c.attempt(ctx, c.providers[i], text) }()
+		p := c.providers[i]
+		go func() {
+			r := c.attempt(ctx, p, text)
+			r.who = p.Name()
+			results <- r
+		}()
 	}
 	start(0)
 	next := 1
+	for next < len(c.providers) && c.isDown(c.providers[next-1]) {
+		start(next) // previous provider failed recently: don't wait for it
+		next++
+	}
 	var hedge <-chan time.Time
 	if next < len(c.providers) {
 		t := time.NewTimer(c.hedgeAfter)
@@ -241,8 +262,12 @@ func (c *Compiler) translate(ctx context.Context, text string) (*Compiled, error
 			done++
 			if r.err != nil {
 				errs = append(errs, r.err.Error())
+				if !errors.Is(r.err, context.Canceled) && !errors.Is(r.err, context.DeadlineExceeded) {
+					c.down.Store(r.who, time.Now().Add(downFor))
+				}
 				continue
 			}
+			c.down.Delete(r.who)
 			if len(r.cr.Issues) == 0 {
 				return r.cr, nil
 			}
@@ -413,6 +438,7 @@ func (c *Compiler) Warm(every time.Duration) {
 			err := w.Warm(ctx)
 			cancel()
 			if err != nil {
+				c.down.Store(p.Name(), time.Now().Add(downFor))
 				c.log.Warn("warm-up failed", "provider", p.Name(), "ms", time.Since(t0).Milliseconds(), "err", err.Error())
 			} else {
 				c.log.Info("warm-up ok", "provider", p.Name(), "ms", time.Since(t0).Milliseconds())
